@@ -47,3 +47,6 @@ prisma/test.db
 _test-output/
 
 .vercel
+
+# scripts locaux contenant des secrets
+scripts/upload_personnel.mjs
