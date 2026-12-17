@@ -42,9 +42,15 @@ function formaterEchelle(echelle: number | null | undefined): string {
 }
 
 function excelDateSerial(date: Date): number {
-  const epoch = new Date(Date.UTC(1899, 11, 30));
-  const diffMs = date.getTime() - epoch.getTime();
-  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+  // Jour calendaire naif (convention : heure locale stockee en UTC).
+  // Floor et non round : un retour a 20h00 doit afficher le meme jour.
+  const jour = Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate()
+  );
+  const epoch = Date.UTC(1899, 11, 30);
+  return Math.round((jour - epoch) / (1000 * 60 * 60 * 24));
 }
 
 export interface DonneesEtatKilometrique {
@@ -193,7 +199,8 @@ export async function genererEtatKilometriqueXlsx(
     row.getCell(6).value = om.kilometrageSnapshot ?? 0;
     row.getCell(7).value = om.tauxKmSnapshot ?? 0;
     row.getCell(7).numFmt = "0.00";
-    row.getCell(8).value = om.montantKilometriqueSnapshot ?? 0;
+    row.getCell(8).value =
+      Math.round((om.montantKilometriqueSnapshot ?? 0) * 100) / 100;
     row.getCell(8).numFmt = "#,##0.00";
   });
 
@@ -210,7 +217,7 @@ export async function genererEtatKilometriqueXlsx(
   // inserees. Le total officiel = somme des indemnites kilometriques.
   const rowTotal = 32 + lignesEnTrop;
   const cellTotal = sheet.getCell(`H${rowTotal}`);
-  cellTotal.value = montantTotal;
+  cellTotal.value = Math.round(montantTotal * 100) / 100;
   cellTotal.numFmt = "#,##0.00";
 
   sheet.getCell(`B${rowTotal + 3}`).value = `# ${montantEnLettres} #`;

@@ -204,20 +204,37 @@ export default function OrdreMissionDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <StatutBadge statut={om.statut} />
             {om.statut === "BROUILLON" && (
-              <Button
-                variant="primary"
-                taille="sm"
-                onClick={() =>
-                  demanderConfirmation({
-                    titre: "Valider l'Ordre de Mission",
-                    message: "Confirmer la validation ? Le montant sera définitivement verrouillé.",
-                    libelleConfirmer: "Valider",
-                    onConfirmer: () => executerTransition("valider"),
-                  })
-                }
-              >
-                <CheckCircle2 size={15} /> Valider
-              </Button>
+              <>
+                <Button
+                  variant="primary"
+                  taille="sm"
+                  onClick={() =>
+                    demanderConfirmation({
+                      titre: "Valider l'Ordre de Mission",
+                      message: "Confirmer la validation ? Le montant sera définitivement verrouillé.",
+                      libelleConfirmer: "Valider",
+                      onConfirmer: () => executerTransition("valider"),
+                    })
+                  }
+                >
+                  <CheckCircle2 size={15} /> Valider
+                </Button>
+                <Button
+                  variant="danger"
+                  taille="sm"
+                  onClick={() =>
+                    demanderConfirmation({
+                      titre: "Annuler l'Ordre de Mission",
+                      message: "Confirmer l'annulation de ce brouillon ?",
+                      libelleConfirmer: "Annuler",
+                      variantConfirmer: "danger",
+                      onConfirmer: () => executerTransition("annuler"),
+                    })
+                  }
+                >
+                  <Ban size={15} /> Annuler
+                </Button>
+              </>
             )}
             {om.statut === "VALIDE" && (
               <>

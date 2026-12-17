@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { creerOrdreMission } from "@/lib/moteurMission";
-import { validerOrdreMission, annulerOrdreMission } from "@/lib/statutOM";
+import {
+  validerOrdreMission,
+  annulerOrdreMission,
+  payerOrdreMission,
+} from "@/lib/statutOM";
 import { BusinessError } from "@/lib/errors";
 import {
   reinitialiserDb,
@@ -299,7 +303,26 @@ describe("Regle 13 - verrouillage financier apres validation", () => {
       moyenTransport: "TRANSPORT_PUBLIC",
     });
 
+    // BROUILLON -> ANNULE autorise (annulation d'un brouillon errone).
+    const annule = await annulerOrdreMission(om.id);
+    expect(annule.statut).toBe("ANNULE");
+    // ANNULE est terminal : aucune transition sortante.
+    await expect(validerOrdreMission(om.id)).rejects.toThrow(BusinessError);
     await expect(annulerOrdreMission(om.id)).rejects.toThrow(BusinessError);
+
+    // PAYE -> ANNULE reste interdit.
+    const om2 = await creerOrdreMission({
+      employeId: employe.id,
+      objetMission: "Mission",
+      villeDepart: "Tanger",
+      villeArrivee: "Rabat",
+      dateHeureDepart: d("2026-10-01T08:00:00"),
+      dateHeureRetour: d("2026-10-01T18:00:00"),
+      moyenTransport: "TRANSPORT_PUBLIC",
+    });
+    await validerOrdreMission(om2.id);
+    await payerOrdreMission(om2.id);
+    await expect(annulerOrdreMission(om2.id)).rejects.toThrow(BusinessError);
   });
 
   it("une modification du bareme apres validation ne modifie pas l'OM existant", async () => {

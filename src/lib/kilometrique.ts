@@ -66,7 +66,7 @@ export async function calculerIndemniteKilometrique(
     );
   }
 
-  const montant = trajet.distanceKm * baremeKm.tauxDhKm;
+  const montant = Math.round(trajet.distanceKm * baremeKm.tauxDhKm * 100) / 100;
 
   return {
     trajetId: trajet.id,

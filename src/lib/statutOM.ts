@@ -8,7 +8,7 @@ import { calculerIndemniteKilometrique } from "@/lib/kilometrique";
 
 // Machine a etats stricte (regle validee) - aucune autre transition autorisee.
 const TRANSITIONS_AUTORISEES: Record<string, string[]> = {
-  BROUILLON: ["VALIDE"],
+  BROUILLON: ["VALIDE", "ANNULE"],
   VALIDE: ["PAYE", "ANNULE"],
   ANNULE: [],
   PAYE: [],
