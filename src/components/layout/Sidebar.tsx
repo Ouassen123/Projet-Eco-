@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   LayoutDashboard,
@@ -22,17 +23,25 @@ import { ExerciceSelector } from "@/components/layout/ExerciceSelector";
 const NAV = [
   { href: "/", label: "Tableau de bord", icone: LayoutDashboard },
   { href: "/personnel", label: "Personnel", icone: Users },
-  { href: "/ordres-mission/nouveau", label: "Nouvel Ordre de Mission", icone: PlusCircle },
+  { href: "/ordres-mission/nouveau", label: "Nouvel Ordre de Mission", icone: PlusCircle, roles: ["ADMIN", "GESTIONNAIRE"] },
   { href: "/ordres-mission", label: "Ordres de Mission", icone: ClipboardList },
   { href: "/calendrier", label: "Calendrier", icone: CalendarDays },
   { href: "/etats-sommes-dues", label: "États des sommes dues", icone: Receipt },
-  { href: "/referentiels", label: "Référentiels", icone: SlidersHorizontal },
-  { href: "/admin", label: "Administration", icone: ShieldCheck },
+  { href: "/referentiels", label: "Référentiels", icone: SlidersHorizontal, roles: ["ADMIN"] },
+  { href: "/admin", label: "Administration", icone: ShieldCheck, roles: ["ADMIN"] },
   { href: "/parametres", label: "Paramètres", icone: Settings2 },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
+  const [role, setRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setRole(s?.role ?? null))
+      .catch(() => {});
+  }, []);
 
   return (
     <aside className="flex h-screen w-72 shrink-0 flex-col border-r border-pink-100 bg-gradient-to-b from-pink-50 via-violet-50 to-sky-50 text-slate-700 shadow-2xl shadow-pink-950/10">
@@ -57,7 +66,7 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-3 py-2">
         <ul className="flex flex-col gap-1">
-          {NAV.map((item) => {
+          {NAV.filter((item) => !item.roles || (role !== null && item.roles.includes(role))).map((item) => {
             const actif = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             const Icone = item.icone;
             return (

@@ -25,7 +25,7 @@ const selectUtilisateur = {
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = verifierRole(request, "ADMIN", "GESTIONNAIRE", "CONSULTATION");
+    const auth = verifierRole(request, "ADMIN");
     if ("erreur" in auth) return auth.erreur;
 
     const utilisateurs = await prisma.utilisateur.findMany({
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = verifierRole(request, "ADMIN", "GESTIONNAIRE", "CONSULTATION");
+    const auth = verifierRole(request, "ADMIN");
     if ("erreur" in auth) return auth.erreur;
 
     const body = UtilisateurSchema.parse(await request.json());

@@ -27,7 +27,7 @@ const CreerMappingSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = verifierRole(request, "ADMIN", "GESTIONNAIRE", "CONSULTATION");
+    const auth = verifierRole(request, "ADMIN");
     if ("erreur" in auth) return auth.erreur;
     const body = CreerMappingSchema.parse(await request.json());
     const grade = body.grade ?? "";

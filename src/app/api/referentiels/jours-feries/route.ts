@@ -25,7 +25,7 @@ const CreerFerieSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = verifierRole(request, "ADMIN", "GESTIONNAIRE", "CONSULTATION");
+    const auth = verifierRole(request, "ADMIN");
     if ("erreur" in auth) return auth.erreur;
     const body = CreerFerieSchema.parse(await request.json());
     const ferie = await prisma.jourFerie.create({

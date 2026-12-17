@@ -5,7 +5,7 @@ import { verifierRole } from "@/lib/authApi";
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = verifierRole(request, "ADMIN", "GESTIONNAIRE", "CONSULTATION");
+    const auth = verifierRole(request, "ADMIN");
     if ("erreur" in auth) return auth.erreur;
 
     const { searchParams } = new URL(request.url);

@@ -130,7 +130,7 @@ export default function PersonnelPage() {
                       {s ? (
                         <div className="inline-flex items-center gap-1.5 rounded-full bg-pink-50 px-2.5 py-1 text-xs font-semibold text-pink-700">
                           <Wallet size={12} />
-                          {formaterMontant(s.totalPaye)} DH
+                          {formaterMontant(s.totalPaye)}
                         </div>
                       ) : (
                         <span className="text-xs text-slate-400">-</span>

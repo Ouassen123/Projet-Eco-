@@ -274,9 +274,9 @@ export function AdminPanel() {
               Comptes de départ
             </div>
             <div className="flex flex-wrap gap-2 text-sm text-slate-600">
-              <span className="rounded-full bg-white px-3 py-1 shadow-sm">Loubna · Loubna@0102 · Admin</span>
-              <span className="rounded-full bg-white px-3 py-1 shadow-sm">Oumaima · Oumaima@0102 · Gestionnaire</span>
-              <span className="rounded-full bg-white px-3 py-1 shadow-sm">Ikhlasse · Ikhlasse@0102 · Consultation</span>
+              <span className="rounded-full bg-white px-3 py-1 shadow-sm">Loubna · Admin</span>
+              <span className="rounded-full bg-white px-3 py-1 shadow-sm">Oumaima · Gestionnaire</span>
+              <span className="rounded-full bg-white px-3 py-1 shadow-sm">Ikhlasse · Consultation</span>
             </div>
             <p className="max-w-3xl text-sm text-slate-600">
               Les trois comptes initiaux disposent actuellement de l'ensemble des droits de l'application.

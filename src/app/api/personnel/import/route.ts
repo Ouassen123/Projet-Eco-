@@ -5,7 +5,7 @@ import { verifierRole } from "@/lib/authApi";
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = verifierRole(request, "ADMIN", "GESTIONNAIRE", "CONSULTATION");
+    const auth = verifierRole(request, "ADMIN");
     if ("erreur" in auth) return auth.erreur;
     const formData = await request.formData();
     const fichier = formData.get("fichier");

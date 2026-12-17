@@ -63,9 +63,9 @@ function LoginForm() {
   }
 
   const comptes = [
-    { login: "Loubna", motDePasse: "Loubna@0102", role: "Admin" },
-    { login: "Oumaima", motDePasse: "Oumaima@0102", role: "Gestionnaire" },
-    { login: "Ikhlasse", motDePasse: "Ikhlasse@0102", role: "Consultation" },
+    { login: "Loubna", role: "Admin" },
+    { login: "Oumaima", role: "Gestionnaire" },
+    { login: "Ikhlasse", role: "Consultation" },
   ];
 
   return (
@@ -107,7 +107,6 @@ function LoginForm() {
               {comptes.map((compte) => (
                 <div key={compte.login} className="rounded-2xl border border-slate-200 bg-slate-50/90 p-4">
                   <p className="text-sm font-semibold text-slate-900">{compte.login}</p>
-                  <p className="mt-1 text-xs text-slate-500">Mot de passe : {compte.motDePasse}</p>
                   <span className="mt-3 inline-flex rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-medium text-indigo-700">
                     {compte.role}
                   </span>
