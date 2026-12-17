@@ -240,8 +240,10 @@ async function main() {
   for (const utilisateur of UTILISATEURS_PAR_DEFAUT) {
     await prisma.utilisateur.upsert({
       where: { login: utilisateur.login },
+      // Ne JAMAIS ecraser le mot de passe d'un compte existant : le seed tourne
+      // a chaque deploiement Vercel (vercel-build) et annulerait les mots de
+      // passe definis via l'admin.
       update: {
-        motDePasse: await bcrypt.hash(utilisateur.motDePasse, 10),
         nomComplet: utilisateur.nomComplet,
         role: utilisateur.role,
         actif: true,
