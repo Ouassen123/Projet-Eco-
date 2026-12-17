@@ -44,6 +44,8 @@ export default function OrdresMissionPage() {
     colonne: "dateHeureDepart",
     ordre: "desc",
   });
+  const [role, setRole] = useState<string | null>(null);
+  const peutModifier = role === "ADMIN" || role === "GESTIONNAIRE";
 
   const router = useRouter();
   const { annee } = useExercice();
@@ -67,6 +69,13 @@ export default function OrdresMissionPage() {
     charger();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [annee, statut, transport, dateDebut, dateFin]);
+
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setRole(s?.role ?? null))
+      .catch(() => {});
+  }, []);
 
   const filtres = useMemo(() => {
     if (!ordres) return [];
@@ -125,11 +134,13 @@ export default function OrdresMissionPage() {
         titre="Ordres de Mission"
         description={ordres ? `${filtres.length} résultat(s)` : undefined}
         actions={
-          <Link href="/ordres-mission/nouveau">
-            <Button variant="primary">
-              <PlusCircle size={16} /> Nouvel Ordre de Mission
-            </Button>
-          </Link>
+          peutModifier ? (
+            <Link href="/ordres-mission/nouveau">
+              <Button variant="primary">
+                <PlusCircle size={16} /> Nouvel Ordre de Mission
+              </Button>
+            </Link>
+          ) : undefined
         }
       />
 
@@ -224,7 +235,7 @@ export default function OrdresMissionPage() {
                         <Link href={`/ordres-mission/${om.id}`} className="rounded-md p-1.5 text-pink-500 hover:bg-pink-100 hover:text-pink-700" title="Voir">
                           <Eye size={16} />
                         </Link>
-                        {om.statut === "BROUILLON" && (
+                        {peutModifier && om.statut === "BROUILLON" && (
                           <button
                             className="rounded-md p-1.5 text-slate-500 hover:bg-pink-100 hover:text-sky-600"
                             title="Valider"
@@ -240,7 +251,7 @@ export default function OrdresMissionPage() {
                             <CheckCircle2 size={16} />
                           </button>
                         )}
-                        {om.statut === "VALIDE" && (
+                        {peutModifier && om.statut === "VALIDE" && (
                           <>
                             <button
                               className="rounded-md p-1.5 text-slate-500 hover:bg-pink-100 hover:text-emerald-600"

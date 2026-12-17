@@ -43,8 +43,11 @@ export default function OrdreMissionDetailPage() {
   const [om, setOm] = useState<OrdreMissionDetail | null>(null);
   const [chargement, setChargement] = useState(true);
   const [genDoc, setGenDoc] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
   const { succes, erreur: toastErreur } = useToast();
   const { demanderConfirmation, dialog } = useConfirmDialog();
+
+  const peutModifier = role === "ADMIN" || role === "GESTIONNAIRE";
 
   const charger = () => {
     apiGet<OrdreMissionDetail>(`/api/ordres-mission/${id}`)
@@ -55,6 +58,10 @@ export default function OrdreMissionDetailPage() {
 
   useEffect(() => {
     charger();
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setRole(s?.role ?? null))
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -203,7 +210,7 @@ export default function OrdreMissionDetailPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StatutBadge statut={om.statut} />
-            {om.statut === "BROUILLON" && (
+            {peutModifier && om.statut === "BROUILLON" && (
               <>
                 <Button
                   variant="primary"
@@ -236,7 +243,7 @@ export default function OrdreMissionDetailPage() {
                 </Button>
               </>
             )}
-            {om.statut === "VALIDE" && (
+            {peutModifier && om.statut === "VALIDE" && (
               <>
                 <Button
                   variant="primary"

@@ -78,6 +78,22 @@ function NouvelOrdreMissionForm() {
   const searchParams = useSearchParams();
   const { succes, erreur: toastErreur } = useToast();
 
+  const [accesVerifie, setAccesVerifie] = useState(false);
+
+  // Seuls ADMIN et GESTIONNAIRE peuvent créer un ordre de mission
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (s?.role === "ADMIN" || s?.role === "GESTIONNAIRE") {
+          setAccesVerifie(true);
+        } else {
+          router.replace("/ordres-mission");
+        }
+      })
+      .catch(() => router.replace("/ordres-mission"));
+  }, [router]);
+
   const [employe, setEmploye] = useState<Employe | null>(null);
   const [objetMission, setObjetMission] = useState("");
   const [villeDepart, setVilleDepart] = useState("");
@@ -283,6 +299,10 @@ function NouvelOrdreMissionForm() {
     } finally {
       setSoumission(false);
     }
+  }
+
+  if (!accesVerifie) {
+    return <PageLoader label="Vérification des droits..." />;
   }
 
   if (omCree) {

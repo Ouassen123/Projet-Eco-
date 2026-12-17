@@ -83,6 +83,7 @@ export default function CalendrierPage() {
 
   const [missions, setMissions] = useState<OrdreMissionAvecEmploye[] | null>(null);
   const [feries, setFeries] = useState<JourFerie[]>([]);
+  const [peutModifier, setPeutModifier] = useState(false);
 
   const { debutPlage, finPlage } = useMemo(() => {
     if (vue === "jour") return { debutPlage: curseur, finPlage: curseur };
@@ -97,6 +98,10 @@ export default function CalendrierPage() {
 
   useEffect(() => {
     apiGet<JourFerie[]>("/api/referentiels/jours-feries").then(setFeries).catch(() => {});
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => setPeutModifier(s?.role === "ADMIN" || s?.role === "GESTIONNAIRE"))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -154,9 +159,11 @@ export default function CalendrierPage() {
         titre="Calendrier"
         description="Vue d'ensemble des missions et jours fériés."
         actions={
-          <Link href="/ordres-mission/nouveau">
-            <Button variant="primary">+ Nouvel Ordre de Mission</Button>
-          </Link>
+          peutModifier ? (
+            <Link href="/ordres-mission/nouveau">
+              <Button variant="primary">+ Nouvel Ordre de Mission</Button>
+            </Link>
+          ) : undefined
         }
       />
 
