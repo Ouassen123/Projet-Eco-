@@ -10,6 +10,7 @@ export async function reinitialiserDb() {
   await prisma.baremeKilometrique.deleteMany();
   await prisma.trajet.deleteMany();
   await prisma.jourFerie.deleteMany();
+  await prisma.deplacementDoyen.deleteMany();
 }
 
 export async function seedReferentielsMinimal() {

@@ -5,6 +5,7 @@ import { BusinessError } from "@/lib/errors";
 const STATUT_PAR_CODE: Record<string, number> = {
   CONFLIT_DATES: 409,
   JOUR_FERIE: 409,
+  JOUR_DOYEN_ABSENT: 409,
   MAPPING_ECHELLE_MANQUANT: 422,
   BAREME_MISSION_INTROUVABLE: 422,
   TRAJET_INTROUVABLE: 422,

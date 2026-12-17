@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, MapPin, Plane } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Select";
@@ -11,20 +11,14 @@ import { Button } from "@/components/ui/Button";
 import { PageLoader } from "@/components/ui/Spinner";
 import { EmployeSearchSelect } from "@/components/om/EmployeSearchSelect";
 import { apiGet } from "@/lib/apiClient";
-import { formaterHeureFr, moisEtAnneeFr } from "@/lib/dateUtils";
+import { cleJourUtc, formaterDateFr, formaterHeureFr, moisEtAnneeFr } from "@/lib/dateUtils";
+import { basculerSelectionJours, plageDepuisSelection } from "@/lib/selectionJours";
 import { useExercice } from "@/components/layout/ExerciceContext";
-import type { Employe, JourFerie, OrdreMissionAvecEmploye, StatutOM } from "@/lib/types";
+import type { DeplacementDoyen, Employe, JourFerie, OrdreMissionAvecEmploye } from "@/lib/types";
 
 type Vue = "mois" | "semaine" | "jour";
 
 const JOURS_SEMAINE = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-
-const STATUT_COULEUR_PASTILLE: Record<StatutOM, string> = {
-  BROUILLON: "bg-amber-500",
-  VALIDE: "bg-sky-500",
-  PAYE: "bg-emerald-500",
-  ANNULE: "bg-red-500",
-};
 
 function utc(annee: number, mois: number, jour: number): Date {
   return new Date(Date.UTC(annee, mois, jour));
@@ -67,6 +61,70 @@ function estFerie(jour: Date, feries: JourFerie[]): JourFerie | undefined {
   });
 }
 
+interface InfoDoyen {
+  etiquette: string;
+  libelle: string;
+}
+
+/**
+ * Chip affichee dans une cellule du calendrier pour une absence du doyen :
+ * premier jour = "Depart doyen", dernier = "Retour doyen", jours
+ * intermediaires (ou periode d'un seul jour) = "Doyen absent".
+ */
+function infoDoyen(jour: Date, deplacements: DeplacementDoyen[]): InfoDoyen | null {
+  const couvrant = deplacements.filter((d) =>
+    jourDansIntervalle(jour, new Date(d.dateDebut), new Date(d.dateFin))
+  );
+  if (couvrant.length === 0) return null;
+  // L'etiquette est calculee sur la premiere periode couvrante ; les libelles
+  // de toutes les periodes couvrant le jour sont joints pour le tooltip.
+  const debut = new Date(couvrant[0].dateDebut);
+  const fin = new Date(couvrant[0].dateFin);
+  const libelle = couvrant.map((d) => d.libelle).join(", ");
+  if (memeJour(debut, fin)) return { etiquette: "Doyen absent", libelle };
+  if (memeJour(jour, debut)) return { etiquette: "Départ doyen", libelle };
+  if (memeJour(jour, fin)) return { etiquette: "Retour doyen", libelle };
+  return { etiquette: "Doyen absent", libelle };
+}
+
+/**
+ * Code couleur des OM : statut + paiement + temporalite.
+ *  - PAYE                 : vert
+ *  - VALIDE deja termine  : orange (valide passe, reste a payer)
+ *  - VALIDE a venir       : bleu ciel
+ *  - BROUILLON            : ambre pointille
+ *  - ANNULE               : gris estompe, barre
+ */
+function classeMission(om: OrdreMissionAvecEmploye, aujourdhui: Date): string {
+  const fin = new Date(om.dateHeureRetour);
+  const finJour = utc(fin.getUTCFullYear(), fin.getUTCMonth(), fin.getUTCDate());
+  const estPasse = finJour.getTime() < aujourdhui.getTime();
+  switch (om.statut) {
+    case "PAYE":
+      return "border-emerald-200 bg-emerald-100 text-emerald-800 hover:bg-emerald-200";
+    case "VALIDE":
+      return estPasse
+        ? "border-orange-200 bg-orange-100 text-orange-800 hover:bg-orange-200"
+        : "border-sky-200 bg-sky-100 text-sky-800 hover:bg-sky-200";
+    case "BROUILLON":
+      return "border-dashed border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100";
+    case "ANNULE":
+      return "border-slate-200 bg-slate-100 text-slate-400 line-through opacity-60 hover:bg-slate-200";
+    default:
+      return "border-slate-200 bg-slate-100 text-slate-700";
+  }
+}
+
+const LEGENDE: { classe: string; label: string }[] = [
+  { classe: "bg-red-100 text-red-700", label: "Jour férié" },
+  { classe: "bg-violet-100 text-violet-700", label: "Doyen absent" },
+  { classe: "bg-emerald-100 text-emerald-800", label: "Payé" },
+  { classe: "bg-orange-100 text-orange-800", label: "Validé passé (à payer)" },
+  { classe: "bg-sky-100 text-sky-800", label: "Validé à venir" },
+  { classe: "border border-dashed border-amber-300 bg-amber-50 text-amber-800", label: "Brouillon" },
+  { classe: "bg-slate-100 text-slate-400 line-through", label: "Annulé" },
+];
+
 export default function CalendrierPage() {
   const router = useRouter();
   const [vue, setVue] = useState<Vue>("mois");
@@ -83,7 +141,17 @@ export default function CalendrierPage() {
 
   const [missions, setMissions] = useState<OrdreMissionAvecEmploye[] | null>(null);
   const [feries, setFeries] = useState<JourFerie[]>([]);
+  const [deplacements, setDeplacements] = useState<DeplacementDoyen[]>([]);
   const [peutModifier, setPeutModifier] = useState(false);
+
+  // Selection multi-jours (ADMIN / GESTIONNAIRE uniquement) : clic = toggle,
+  // la plage effective retenue pour l'OM est min -> max des jours coches.
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+
+  const aujourdhuiJour = useMemo(() => {
+    const n = new Date();
+    return utc(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
+  }, []);
 
   const { debutPlage, finPlage } = useMemo(() => {
     if (vue === "jour") return { debutPlage: curseur, finPlage: curseur };
@@ -98,6 +166,7 @@ export default function CalendrierPage() {
 
   useEffect(() => {
     apiGet<JourFerie[]>("/api/referentiels/jours-feries").then(setFeries).catch(() => {});
+    apiGet<DeplacementDoyen[]>("/api/referentiels/jours-doyen").then(setDeplacements).catch(() => {});
     fetch("/api/auth/session", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((s) => setPeutModifier(s?.role === "ADMIN" || s?.role === "GESTIONNAIRE"))
@@ -128,6 +197,10 @@ export default function CalendrierPage() {
     return jours;
   }, [debutPlage, finPlage]);
 
+  // Plage effective = min -> max des jours coches (le clic sur un jour B < A
+  // apres un jour A produit la plage B -> A).
+  const plageSelection = useMemo(() => plageDepuisSelection(selection), [selection]);
+
   function missionsDuJour(jour: Date): OrdreMissionAvecEmploye[] {
     if (!missions) return [];
     return missions.filter((om) =>
@@ -142,8 +215,19 @@ export default function CalendrierPage() {
   }
 
   function aujourdhui() {
-    const n = new Date();
-    setCurseur(utc(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()));
+    setCurseur(aujourdhuiJour);
+  }
+
+  function basculerJour(jour: Date) {
+    if (!peutModifier) return;
+    setSelection((prev) => basculerSelectionJours(prev, cleJourUtc(jour)));
+  }
+
+  function creerOmDepuisSelection() {
+    if (!plageSelection) return;
+    router.push(
+      `/ordres-mission/nouveau?dateDepart=${plageSelection.debut}&dateRetour=${plageSelection.fin}`
+    );
   }
 
   const titrePeriode =
@@ -157,7 +241,7 @@ export default function CalendrierPage() {
     <div>
       <PageHeader
         titre="Calendrier"
-        description="Vue d'ensemble des missions et jours fériés."
+        description="Vue d'ensemble des missions, jours fériés et absences du doyen."
         actions={
           peutModifier ? (
             <Link href="/ordres-mission/nouveau">
@@ -188,7 +272,7 @@ export default function CalendrierPage() {
         </div>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Button variant="outline" taille="sm" onClick={() => naviguer(-1)}><ChevronLeft size={16} /></Button>
           <Button variant="outline" taille="sm" onClick={aujourdhui}>Aujourd&apos;hui</Button>
@@ -212,6 +296,45 @@ export default function CalendrierPage() {
         </div>
       </div>
 
+      {/* Legende du code couleur */}
+      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-pink-100 bg-white/70 px-4 py-2.5 shadow-sm shadow-pink-950/5 backdrop-blur">
+        <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Légende</span>
+        {LEGENDE.map((l) => (
+          <span key={l.label} className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${l.classe}`}>
+            {l.label}
+          </span>
+        ))}
+        {peutModifier && (
+          <span className="ml-auto hidden text-[11px] text-slate-400 sm:inline">
+            Astuce : cliquez des jours pour pré-remplir un nouvel OM.
+          </span>
+        )}
+      </div>
+
+      {/* Barre d'action de selection multi-jours (ADMIN / GESTIONNAIRE) */}
+      {peutModifier && plageSelection && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-gradient-to-r from-pink-50 to-violet-50 px-4 py-3 shadow-sm shadow-pink-950/5">
+          <p className="text-sm text-violet-900">
+            <span className="font-semibold">{selection.size} jour(s) coché(s)</span>
+            {" — plage retenue : "}
+            {plageSelection.debut === plageSelection.fin
+              ? `le ${formaterDateFr(plageSelection.debut)}`
+              : `du ${formaterDateFr(plageSelection.debut)} au ${formaterDateFr(plageSelection.fin)}`}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" taille="sm" onClick={() => setSelection(new Set())}>
+              Effacer
+            </Button>
+            <Button variant="primary" taille="sm" onClick={creerOmDepuisSelection}>
+              <CalendarPlus size={15} />
+              {plageSelection.debut === plageSelection.fin
+                ? `Créer un OM le ${formaterDateFr(plageSelection.debut)}`
+                : `Créer un OM du ${formaterDateFr(plageSelection.debut)} au ${formaterDateFr(plageSelection.fin)}`}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {missions === null ? (
         <PageLoader label="Chargement du calendrier..." />
       ) : vue === "mois" ? (
@@ -220,6 +343,12 @@ export default function CalendrierPage() {
           jours={joursGrille}
           missionsDuJour={missionsDuJour}
           feries={feries}
+          deplacements={deplacements}
+          aujourdhui={aujourdhuiJour}
+          peutModifier={peutModifier}
+          selection={selection}
+          plageSelection={plageSelection}
+          onClicJour={basculerJour}
           onClicMission={(id) => router.push(`/ordres-mission/${id}`)}
         />
       ) : (
@@ -227,6 +356,12 @@ export default function CalendrierPage() {
           jours={joursGrille}
           missionsDuJour={missionsDuJour}
           feries={feries}
+          deplacements={deplacements}
+          aujourdhui={aujourdhuiJour}
+          peutModifier={peutModifier}
+          selection={selection}
+          plageSelection={plageSelection}
+          onClicJour={basculerJour}
           onClicMission={(id) => router.push(`/ordres-mission/${id}`)}
         />
       )}
@@ -234,23 +369,36 @@ export default function CalendrierPage() {
   );
 }
 
-function VueMois({
-  curseur,
-  jours,
-  missionsDuJour,
-  feries,
-  onClicMission,
-}: {
-  curseur: Date;
+interface PropsGrille {
   jours: Date[];
   missionsDuJour: (jour: Date) => OrdreMissionAvecEmploye[];
   feries: JourFerie[];
+  deplacements: DeplacementDoyen[];
+  aujourdhui: Date;
+  peutModifier: boolean;
+  selection: Set<string>;
+  plageSelection: { debut: string; fin: string } | null;
+  onClicJour: (jour: Date) => void;
   onClicMission: (id: string) => void;
-}) {
+}
+
+/** Classes de surlignage de selection pour une cellule jour. */
+function classesSelection(jour: Date, selection: Set<string>, plage: { debut: string; fin: string } | null): string {
+  const cle = cleJourUtc(jour);
+  if (selection.has(cle)) return "bg-violet-100/70 ring-2 ring-inset ring-violet-400";
+  if (plage && cle >= plage.debut && cle <= plage.fin) return "bg-violet-50";
+  return "";
+}
+
+function VueMois(props: PropsGrille & { curseur: Date }) {
+  const {
+    curseur, jours, missionsDuJour, feries, deplacements,
+    aujourdhui, peutModifier, selection, plageSelection, onClicJour, onClicMission,
+  } = props;
   const moisCourant = curseur.getUTCMonth();
   return (
     <Card className="overflow-hidden">
-      <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+      <div className="grid grid-cols-7 border-b border-pink-100 bg-gradient-to-r from-pink-500/10 to-violet-500/10 text-xs font-semibold uppercase text-violet-900/70">
         {JOURS_SEMAINE.map((j) => (
           <div key={j} className="px-3 py-2">{j}</div>
         ))}
@@ -259,30 +407,59 @@ function VueMois({
         {jours.map((jour) => {
           const missions = missionsDuJour(jour);
           const ferie = estFerie(jour, feries);
+          const doyen = infoDoyen(jour, deplacements);
           const horsMois = jour.getUTCMonth() !== moisCourant;
-          const estAujourdhui = memeJour(jour, utc(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
+          const estAujourdhui = memeJour(jour, aujourdhui);
+          const surlignage = classesSelection(jour, selection, plageSelection);
           return (
             <div
               key={jour.toISOString()}
-              className={`min-h-[110px] border-b border-r border-slate-100 p-2 ${horsMois ? "bg-slate-50/50" : "bg-white"}`}
+              onClick={peutModifier ? () => onClicJour(jour) : undefined}
+              role={peutModifier ? "button" : undefined}
+              tabIndex={peutModifier ? 0 : undefined}
+              onKeyDown={
+                peutModifier
+                  ? (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onClicJour(jour);
+                      }
+                    }
+                  : undefined
+              }
+              className={`min-h-[110px] border-b border-r border-pink-100/60 p-2 transition-colors ${
+                horsMois ? "bg-slate-50/50" : "bg-white"
+              } ${surlignage} ${peutModifier ? "cursor-pointer hover:bg-pink-50/60" : ""}`}
             >
               <div className="mb-1 flex items-center justify-between">
                 <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
-                  estAujourdhui ? "bg-indigo-600 text-white" : horsMois ? "text-slate-300" : "text-slate-600"
+                  estAujourdhui
+                    ? "bg-gradient-to-r from-pink-500 to-violet-500 text-white shadow-sm"
+                    : horsMois ? "text-slate-300" : "text-slate-600"
                 }`}>
                   {jour.getUTCDate()}
                 </span>
-                {ferie && <span className="truncate rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700">{ferie.libelle}</span>}
+                <span className="flex flex-wrap justify-end gap-1">
+                  {ferie && (
+                    <span className="truncate rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700" title={ferie.libelle}>
+                      {ferie.libelle}
+                    </span>
+                  )}
+                  {doyen && (
+                    <span className="inline-flex items-center gap-1 truncate rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-medium text-violet-700" title={doyen.libelle}>
+                      <Plane size={9} /> {doyen.etiquette}
+                    </span>
+                  )}
+                </span>
               </div>
               <div className="flex flex-col gap-1">
                 {missions.slice(0, 3).map((om) => (
                   <button
                     key={om.id}
-                    onClick={() => onClicMission(om.id)}
-                    className="flex items-center gap-1 truncate rounded bg-slate-100 px-1.5 py-0.5 text-left text-[11px] text-slate-700 hover:bg-indigo-100"
+                    onClick={(e) => { e.stopPropagation(); onClicMission(om.id); }}
+                    className={`truncate rounded border px-1.5 py-0.5 text-left text-[11px] ${classeMission(om, aujourdhui)}`}
                     title={`${om.employe.nomFr} ${om.employe.prenomFr} · ${om.objetMission}`}
                   >
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUT_COULEUR_PASTILLE[om.statut]}`} />
                     <span className="truncate">{om.employe.nomFr} {om.employe.prenomFr}</span>
                   </button>
                 ))}
@@ -298,29 +475,46 @@ function VueMois({
   );
 }
 
-function VueSemaineOuJour({
-  jours,
-  missionsDuJour,
-  feries,
-  onClicMission,
-}: {
-  jours: Date[];
-  missionsDuJour: (jour: Date) => OrdreMissionAvecEmploye[];
-  feries: JourFerie[];
-  onClicMission: (id: string) => void;
-}) {
+function VueSemaineOuJour(props: PropsGrille) {
+  const {
+    jours, missionsDuJour, feries, deplacements,
+    aujourdhui, peutModifier, selection, plageSelection, onClicJour, onClicMission,
+  } = props;
   return (
     <div className={`grid gap-3 ${jours.length > 1 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-7" : "grid-cols-1"}`}>
       {jours.map((jour) => {
         const missions = missionsDuJour(jour);
         const ferie = estFerie(jour, feries);
+        const doyen = infoDoyen(jour, deplacements);
+        const surlignage = classesSelection(jour, selection, plageSelection);
         return (
-          <Card key={jour.toISOString()}>
-            <div className="border-b border-slate-100 px-3 py-2">
-              <p className="text-sm font-semibold text-slate-800 capitalize">
+          <Card
+            key={jour.toISOString()}
+            onClick={peutModifier ? () => onClicJour(jour) : undefined}
+            role={peutModifier ? "button" : undefined}
+            tabIndex={peutModifier ? 0 : undefined}
+            onKeyDown={
+              peutModifier
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onClicJour(jour);
+                    }
+                  }
+                : undefined
+            }
+            className={`${surlignage} ${peutModifier ? "cursor-pointer hover:ring-1 hover:ring-pink-200" : ""}`}
+          >
+            <div className="border-b border-pink-100/60 px-3 py-2">
+              <p className="text-sm font-semibold capitalize text-slate-800">
                 {JOURS_SEMAINE[indexJourSemaineFr(jour)]} {jour.getUTCDate()}
               </p>
               {ferie && <p className="text-xs font-medium text-red-600">{ferie.libelle}</p>}
+              {doyen && (
+                <p className="inline-flex items-center gap-1 text-xs font-medium text-violet-600" title={doyen.libelle}>
+                  <Plane size={11} /> {doyen.etiquette}
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-2 p-3">
               {missions.length === 0 ? (
@@ -329,17 +523,16 @@ function VueSemaineOuJour({
                 missions.map((om) => (
                   <button
                     key={om.id}
-                    onClick={() => onClicMission(om.id)}
-                    className="rounded-lg border border-slate-100 p-2 text-left text-xs hover:border-indigo-200 hover:bg-indigo-50"
+                    onClick={(e) => { e.stopPropagation(); onClicMission(om.id); }}
+                    className={`rounded-lg border p-2 text-left text-xs ${classeMission(om, aujourdhui)}`}
                   >
-                    <div className="flex items-center gap-1.5">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUT_COULEUR_PASTILLE[om.statut]}`} />
-                      <span className="font-medium text-slate-800">{om.employe.nomFr} {om.employe.prenomFr}</span>
-                    </div>
-                    <p className="mt-1 flex items-center gap-1 text-slate-500">
+                    <p className={`font-medium ${om.statut === "ANNULE" ? "line-through" : ""}`}>
+                      {om.employe.nomFr} {om.employe.prenomFr}
+                    </p>
+                    <p className="mt-1 flex items-center gap-1 opacity-80">
                       <MapPin size={11} /> {om.villeDepart} → {om.villeArrivee}
                     </p>
-                    <p className="mt-0.5 text-slate-400">
+                    <p className="mt-0.5 opacity-60">
                       {formaterHeureFr(om.dateHeureDepart)} - {formaterHeureFr(om.dateHeureRetour)}
                     </p>
                   </button>

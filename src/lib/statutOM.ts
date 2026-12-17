@@ -2,6 +2,7 @@ import type { OrdreMission } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BusinessError, ErrorCodes } from "@/lib/errors";
 import { verifierAucunJourFerie } from "@/lib/joursFeries";
+import { verifierAucunDeplacementDoyen } from "@/lib/joursDoyen";
 import { verifierAucunConflitDates } from "@/lib/conflits";
 import { calculerIndemniteMission } from "@/lib/moteurMission";
 import { calculerIndemniteKilometrique } from "@/lib/kilometrique";
@@ -48,6 +49,7 @@ export async function validerOrdreMission(
     verifierTransition(om.statut, "VALIDE");
 
     await verifierAucunJourFerie(om.dateHeureDepart, om.dateHeureRetour);
+    await verifierAucunDeplacementDoyen(om.dateHeureDepart, om.dateHeureRetour);
     await verifierAucunConflitDates(
       tx,
       om.employeId,

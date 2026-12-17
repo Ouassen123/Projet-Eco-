@@ -9,6 +9,7 @@ export type {
   BaremeMission,
   BaremeKilometrique,
   JourFerie,
+  DeplacementDoyen,
   CadreEchelleMapping,
   TypePersonnel,
   MoyenTransport,

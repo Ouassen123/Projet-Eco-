@@ -25,6 +25,7 @@ import { TRANSPORT_LABEL } from "@/components/ui/Badge";
 import { apiGet, apiPost, messageErreur } from "@/lib/apiClient";
 import {
   combinerDateHeureEnIso,
+  formaterDateFr,
   formaterDateHeureFr,
   formaterMontant,
   periodeValide,
@@ -63,6 +64,8 @@ interface ConflitInfo {
 interface FerieInfo {
   contientFerie: boolean;
   joursFeries: { date: string; libelle: string }[];
+  contientDoyen?: boolean;
+  joursDoyen?: { date: string; libelle: string }[];
 }
 
 export default function NouvelOrdreMissionPage() {
@@ -98,9 +101,15 @@ function NouvelOrdreMissionForm() {
   const [objetMission, setObjetMission] = useState("");
   const [villeDepart, setVilleDepart] = useState("");
   const [villeArrivee, setVilleArrivee] = useState("");
-  const [dateDepart, setDateDepart] = useState("");
+  // Pre-remplissage des dates depuis le calendrier
+  // (?dateDepart=YYYY-MM-DD&dateRetour=YYYY-MM-DD).
+  const paramDate = (cle: string): string => {
+    const v = searchParams.get(cle);
+    return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+  };
+  const [dateDepart, setDateDepart] = useState(() => paramDate("dateDepart"));
   const [heureDepart, setHeureDepart] = useState("08:00");
-  const [dateRetour, setDateRetour] = useState("");
+  const [dateRetour, setDateRetour] = useState(() => paramDate("dateRetour"));
   const [heureRetour, setHeureRetour] = useState("18:00");
   const [moyenTransport, setMoyenTransport] = useState<MoyenTransport>("TRANSPORT_PUBLIC");
   const [vehiculeMatricule, setVehiculeMatricule] = useState("");
@@ -125,6 +134,24 @@ function NouvelOrdreMissionForm() {
       apiGet<Employe>(`/api/personnel/${employeId}`).then(setEmploye).catch(() => {});
     }
   }, [searchParams]);
+
+  // Re-synchronise les dates quand les query params changent alors que le
+  // formulaire reste monte (navigation client-side depuis le calendrier).
+  // Les deps sont les chaines extraites : l'effet ne se declenche que si les
+  // params changent reellement de valeur.
+  const paramDateDepart = searchParams.get("dateDepart");
+  const paramDateRetour = searchParams.get("dateRetour");
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    if (paramDateDepart && /^\d{4}-\d{2}-\d{2}$/.test(paramDateDepart)) {
+      setDateDepart(paramDateDepart);
+    }
+    if (paramDateRetour && /^\d{4}-\d{2}-\d{2}$/.test(paramDateRetour)) {
+      setDateRetour(paramDateRetour);
+    }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [paramDateDepart, paramDateRetour]);
+
 
   useEffect(() => {
     apiGet<Trajet[]>("/api/referentiels/trajets").then(setTrajets).catch(() => {});
@@ -314,6 +341,7 @@ function NouvelOrdreMissionForm() {
     !vehiculeRequisRempli ||
     (conflit?.enConflit ?? false) ||
     (ferie?.contientFerie ?? false) ||
+    (ferie?.contientDoyen ?? false) ||
     !!erreurPreview ||
     chargementPreview ||
     soumission;
@@ -476,7 +504,7 @@ function NouvelOrdreMissionForm() {
           )}
 
           {/* SECTION 8 - VALIDATION TEMPS REEL */}
-          {(conflit?.enConflit || ferie?.contientFerie || !periodeCoherente) && (
+          {(conflit?.enConflit || ferie?.contientFerie || ferie?.contientDoyen || !periodeCoherente) && (
             <div className="flex flex-col gap-2">
               {!periodeCoherente && (
                 <Alerte type="erreur" message="La date de retour doit être postérieure à la date de départ." />
@@ -491,6 +519,14 @@ function NouvelOrdreMissionForm() {
                 <Alerte
                   type="avertissement"
                   message={`Cette période contient un jour férié : ${ferie.joursFeries.map((f) => f.libelle).join(", ")}.`}
+                />
+              )}
+              {ferie?.contientDoyen && (
+                <Alerte
+                  type="erreur"
+                  message={`Le doyen est absent pendant cette période : ${(ferie.joursDoyen ?? [])
+                    .map((f) => `${formaterDateFr(f.date)} (${f.libelle})`)
+                    .join(", ")}. Aucun OM ne peut être créé ni validé sur ces jours.`}
                 />
               )}
             </div>

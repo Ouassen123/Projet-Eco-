@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { TrajetsTab } from "@/components/referentiels/TrajetsTab";
 import { BaremesMissionTab, BaremesKmTab } from "@/components/referentiels/BaremesTab";
 import { JoursFeriesTab } from "@/components/referentiels/JoursFeriesTab";
+import { DeplacementsDoyenTab } from "@/components/referentiels/DeplacementsDoyenTab";
 import { CadreEchelleTab } from "@/components/referentiels/CadreEchelleTab";
 
 const ONGLETS = [
@@ -13,6 +14,7 @@ const ONGLETS = [
   { id: "baremes-mission", label: "Barèmes mission" },
   { id: "baremes-km", label: "Barèmes kilométriques" },
   { id: "jours-feries", label: "Jours fériés" },
+  { id: "deplacements-doyen", label: "Déplacements du doyen" },
   { id: "cadre-echelle", label: "Cadre → Échelle" },
 ] as const;
 
@@ -50,6 +52,7 @@ export default function ReferentielsPage() {
       {onglet === "baremes-mission" && <BaremesMissionTab />}
       {onglet === "baremes-km" && <BaremesKmTab />}
       {onglet === "jours-feries" && <JoursFeriesTab />}
+      {onglet === "deplacements-doyen" && <DeplacementsDoyenTab />}
       {onglet === "cadre-echelle" && <CadreEchelleTab />}
     </div>
   );

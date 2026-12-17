@@ -142,6 +142,21 @@ model JourFerie {
   updatedAt       DateTime @updatedAt
 }
 
+// Periode d'indisponibilite du doyen (deplacement administratif) : tout OM
+// dont la periode recouvre [dateDebut, dateFin] (bornes incluses) est bloque
+// a la creation comme a la validation. Premier jour = depart, dernier =
+// retour, jours intermediaires = absent. Dates stockees a minuit UTC
+// (convention "heure naive en UTC").
+model DeplacementDoyen {
+  id        String   @id @default(cuid())
+  dateDebut DateTime // premier jour d'absence (borne incluse, T00:00:00.000Z)
+  dateFin   DateTime // dernier jour d'absence (borne incluse, T00:00:00.000Z)
+  libelle   String
+  actif     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model ReferenceJuridique {
   id        String   @id @default(cuid())
   code      String   @unique

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { BusinessError, ErrorCodes } from "@/lib/errors";
 import { resoudreBaremeMission } from "@/lib/echelle";
 import { verifierAucunJourFerie } from "@/lib/joursFeries";
+import { verifierAucunDeplacementDoyen } from "@/lib/joursDoyen";
 import { verifierAucunConflitDates } from "@/lib/conflits";
 import {
   calculerOccurrences,
@@ -127,6 +128,10 @@ export async function creerOrdreMission(
 ): Promise<OrdreMission> {
   // Verification jours feries (lecture seule, hors transaction acceptable)
   await verifierAucunJourFerie(input.dateHeureDepart, input.dateHeureRetour);
+
+  // Verification absences du doyen : impossible de faire signer un OM
+  // pendant un deplacement du doyen (meme regle que les jours feries).
+  await verifierAucunDeplacementDoyen(input.dateHeureDepart, input.dateHeureRetour);
 
   // Exercice economique determine hors transaction pour eviter un timeout.
   const exercice = await exerciceEconomiqueActif();
