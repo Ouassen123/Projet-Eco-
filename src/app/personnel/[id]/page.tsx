@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Car, IdCard, History as HistoryIcon, Wallet } from "lucide-react";
+import { ArrowLeft, Car, Download, IdCard, History as HistoryIcon, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/Card";
 import { PageLoader } from "@/components/ui/Spinner";
@@ -40,8 +40,9 @@ export default function PersonnelDetailPage() {
   const [stats, setStats] = useState<StatsEmploye["stats"][number] | null>(null);
   const [exercice, setExercice] = useState<number | null>(null);
   const [chargement, setChargement] = useState(true);
+  const [genDoc, setGenDoc] = useState(false);
   const { annee } = useExercice();
-  const { erreur } = useToast();
+  const { erreur, succes } = useToast();
 
   useEffect(() => {
     if (!annee) return;
@@ -62,6 +63,34 @@ export default function PersonnelDetailPage() {
       actif = false;
     };
   }, [id, annee, erreur]);
+
+  async function telechargerEtatKilometrique() {
+    setGenDoc(true);
+    try {
+      const params = annee ? `?anneeEconomique=${annee}` : "";
+      const res = await fetch(`/api/personnel/${id}/etat-kilometrique${params}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ message: "Erreur de génération." }));
+        throw new Error(err.message);
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get("content-disposition") || "";
+      const match = disposition.match(/filename="([^"]+)"/);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = match ? match[1] : "etat-kilometrique.xlsx";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      succes("État kilométrique généré avec succès.");
+    } catch (e) {
+      erreur(e instanceof Error ? e.message : "Erreur de génération.");
+    } finally {
+      setGenDoc(false);
+    }
+  }
 
   if (chargement) return <PageLoader label="Chargement de la fiche..." />;
   if (!employe) {
@@ -85,9 +114,23 @@ export default function PersonnelDetailPage() {
         titre={`${employe.nomFr} ${employe.prenomFr}`}
         description={`Matricule ${employe.matricule} · ${employe.type === "ADMINISTRATIF" ? "Administratif" : "Enseignant"}`}
         actions={
-          <Link href={`/ordres-mission/nouveau?employeId=${employe.id}`}>
-            <Button variant="primary">Nouvel Ordre de Mission</Button>
-          </Link>
+          <>
+            {employe.ordresMission.some(
+              (om) => om.moyenTransport === "VOITURE_PERSONNELLE"
+            ) && (
+              <Button
+                variant="outline"
+                onClick={telechargerEtatKilometrique}
+                disabled={genDoc}
+                title="État des sommes dues kilométriques (toutes les missions validées/payées de l'exercice)"
+              >
+                <Download size={15} /> État kilométrique (XLSX)
+              </Button>
+            )}
+            <Link href={`/ordres-mission/nouveau?employeId=${employe.id}`}>
+              <Button variant="primary">Nouvel Ordre de Mission</Button>
+            </Link>
+          </>
         }
       />
 

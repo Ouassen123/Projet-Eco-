@@ -38,7 +38,7 @@ export async function GET(
 
     const donnees = await chargerDonneesOM(id);
     const buffer = await genererEtatKilometriqueXlsx(donnees);
-    const nomFichier = genererNomFichierXlsx(donnees.om, donnees.employe);
+    const nomFichier = genererNomFichierXlsx(donnees.ordres[0], donnees.employe);
     const uint8 = new Uint8Array(buffer);
 
     await prisma.historiqueAction.create({

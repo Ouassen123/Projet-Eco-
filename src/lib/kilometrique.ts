@@ -45,9 +45,19 @@ export async function calculerIndemniteKilometrique(
     );
   }
 
-  const baremeKm = await prisma.baremeKilometrique.findFirst({
-    where: { puissanceFiscale, actif: true },
-  });
+  // Le bareme officiel est par TRANCHES de puissance fiscale (<=6CV -> 1.20,
+  // 7-9CV -> 1.75, >=10CV -> 2.30). On prend le taux de la plus grande
+  // puissance <= celle du vehicule ; en dessous du plus petit taux configure
+  // on retombe sur la premiere tranche ("6 CV et au-dessous").
+  const baremeKm =
+    (await prisma.baremeKilometrique.findFirst({
+      where: { actif: true, puissanceFiscale: { lte: puissanceFiscale } },
+      orderBy: { puissanceFiscale: "desc" },
+    })) ??
+    (await prisma.baremeKilometrique.findFirst({
+      where: { actif: true },
+      orderBy: { puissanceFiscale: "asc" },
+    }));
 
   if (!baremeKm) {
     throw new BusinessError(

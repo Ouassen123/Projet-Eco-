@@ -122,16 +122,107 @@ function formaterHeurePourDocx(date: Date): string {
   return formaterHeureFr(date);
 }
 
+// Supprime le paragraphe "Matricule :" (et la ligne vide qui le suit) pour les
+// ordres de mission en transport public, ou le matricule vehicule n'a pas lieu
+// d'apparaitre.
 function supprimerBlocMatricule(docXml: string): string {
-  return docXml.replace(/<w:p[\s\S]*?Matricule[\s\S]*?<\/w:p>\s*<w:p[\s\S]*?<\/w:p>\s*/g, "");
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+  const doc = parser.parseFromString(docXml, "application/xml") as any;
+  const body = doc.getElementsByTagName("w:body")[0] as any;
+  if (!body) return docXml;
+
+  for (const p of Array.from(body.getElementsByTagName("w:p")) as any[]) {
+    if (!texteNormalise(p).includes("matricule")) continue;
+    const suivant = p.nextSibling;
+    p.parentNode?.removeChild(p);
+    if (
+      suivant &&
+      suivant.nodeName === "w:p" &&
+      estParagrapheVide(suivant)
+    ) {
+      suivant.parentNode?.removeChild(suivant);
+    }
+    break;
+  }
+
+  return serializer.serializeToString(doc);
 }
 
-function texteParagraphe(paraXml: string): string {
-  const matches = paraXml.match(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g) || [];
-  return matches.map((m) => m.replace(/<\/?w:t[^>]*>/g, "")).join("").toLowerCase();
+function texteNormalise(p: any): string {
+  return Array.from(p.getElementsByTagName("w:t") as any)
+    .map((n: any) => n.textContent ?? "")
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 }
 
-function reorganiserEnTete(docXml: string): string {
+function estParagrapheVide(p: any): boolean {
+  const texteVisible = Array.from(p.getElementsByTagName("w:t") as any).some(
+    (n: any) => (n.textContent ?? "").trim().length > 0
+  );
+  const contenuGraphique =
+    p.getElementsByTagName("w:drawing").length > 0 ||
+    p.getElementsByTagName("w:object").length > 0 ||
+    p.getElementsByTagName("w:br").length > 0 ||
+    p.getElementsByTagName("w:sectPr").length > 0;
+  return !texteVisible && !contenuGraphique;
+}
+
+// Le modele ordre-mission.docx contient deux copies du document (une par
+// faculte : Sciences Juridiques puis Economie et Gestion). On ne garde que la
+// premiere : tout ce qui suit le premier paragraphe "LE DOYEN" est supprime.
+function supprimerSecondeVersion(docXml: string): string {
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+  const doc = parser.parseFromString(docXml, "application/xml") as any;
+  const body = doc.getElementsByTagName("w:body")[0] as any;
+  if (!body) return docXml;
+
+  const enfants = Array.from(body.childNodes as any) as any[];
+  const idxDoyen = enfants.findIndex(
+    (n) =>
+      n.nodeName === "w:p" &&
+      texteNormalise(n).replace(/:+$/, "") === "le doyen"
+  );
+  if (idxDoyen === -1) return docXml;
+
+  for (const n of enfants.slice(idxDoyen + 1)) {
+    if (n.nodeName === "w:sectPr") continue;
+    body.removeChild(n);
+  }
+
+  return serializer.serializeToString(doc);
+}
+
+// Supprime tout ce qui precede le titre principal (lignes vides et ligne de
+// titre redondante "Etat des Sommes Dues" issue du titre arabe remplace).
+function supprimerAvantTitre(docXml: string): string {
+  const parser = new DOMParser();
+  const serializer = new XMLSerializer();
+  const doc = parser.parseFromString(docXml, "application/xml") as any;
+  const body = doc.getElementsByTagName("w:body")[0] as any;
+  if (!body) return docXml;
+
+  for (const n of Array.from(body.childNodes as any) as any[]) {
+    if (n.nodeName !== "w:p") {
+      body.removeChild(n);
+      continue;
+    }
+    const texte = texteNormalise(n);
+    if (estParagrapheVide(n) || texte === "etat des sommes dues") {
+      body.removeChild(n);
+      continue;
+    }
+    break;
+  }
+
+  return serializer.serializeToString(doc);
+}
+
+// Met en forme les lignes de signature (gras + interligne) sans les deplacer.
+function formaterSignature(docXml: string): string {
   const parser = new DOMParser();
   const serializer = new XMLSerializer();
   const doc = parser.parseFromString(docXml, "application/xml") as any;
@@ -140,75 +231,52 @@ function reorganiserEnTete(docXml: string): string {
 
   const signatureMotifs = ["les autorités", "a tanger le", "le doyen"];
   const paragraphs = Array.from(body.getElementsByTagName("w:p")) as any[];
-  const aDeplacer: any[] = [];
 
   for (const p of paragraphs) {
-    const texte = Array.from(p.getElementsByTagName("w:t"))
-      .map((n: any) => n.textContent ?? "")
-      .join("")
-      .toLowerCase();
+    const texte = texteNormalise(p);
+    if (!signatureMotifs.some((m) => texte.includes(m))) continue;
 
-    if (texte.includes("الأمر بمهمة")) {
-      p.parentNode?.removeChild(p);
-      continue;
-    }
-
-    if (signatureMotifs.some((m) => texte.includes(m))) {
-      for (const r of Array.from(p.getElementsByTagName("w:r")) as any[]) {
-        let rPr = r.getElementsByTagName("w:rPr")[0] as any;
-        if (!rPr) {
-          rPr = doc.createElementNS(
-            "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-            "w:rPr"
-          );
-          r.insertBefore(rPr, r.firstChild);
-        }
-        if (!Array.from(rPr.getElementsByTagName("w:b")).length) {
-          const b = doc.createElementNS(
-            "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-            "w:b"
-          );
-          rPr.appendChild(b);
-        }
-      }
-
-      let pPr = p.getElementsByTagName("w:pPr")[0] as any;
-      if (!pPr) {
-        pPr = doc.createElementNS(
+    for (const r of Array.from(p.getElementsByTagName("w:r")) as any[]) {
+      let rPr = r.getElementsByTagName("w:rPr")[0] as any;
+      if (!rPr) {
+        rPr = doc.createElementNS(
           "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-          "w:pPr"
+          "w:rPr"
         );
-        p.insertBefore(pPr, p.firstChild);
+        r.insertBefore(rPr, r.firstChild);
       }
-      const spacing = doc.createElementNS(
+      if (!Array.from(rPr.getElementsByTagName("w:b")).length) {
+        const b = doc.createElementNS(
+          "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+          "w:b"
+        );
+        rPr.appendChild(b);
+      }
+    }
+
+    let pPr = p.getElementsByTagName("w:pPr")[0] as any;
+    if (!pPr) {
+      pPr = doc.createElementNS(
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-        "w:spacing"
+        "w:pPr"
       );
-      spacing.setAttribute("w:after", "240");
-      spacing.setAttribute("w:line", "360");
-      spacing.setAttribute("w:lineRule", "auto");
-      pPr.appendChild(spacing);
-
-      aDeplacer.push(p);
+      p.insertBefore(pPr, p.firstChild);
     }
-  }
-
-  for (const p of aDeplacer) {
-    p.parentNode?.removeChild(p);
-  }
-
-  const sectPr = body.getElementsByTagName("w:sectPr")[0] as any;
-  for (const p of aDeplacer) {
-    if (sectPr) {
-      body.insertBefore(p, sectPr);
-    } else {
-      body.appendChild(p);
-    }
+    const spacing = doc.createElementNS(
+      "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "w:spacing"
+    );
+    spacing.setAttribute("w:after", "240");
+    spacing.setAttribute("w:line", "360");
+    spacing.setAttribute("w:lineRule", "auto");
+    pPr.appendChild(spacing);
   }
 
   return serializer.serializeToString(doc);
 }
 
+// Reduit les series de paragraphes vides consecutifs a un seul, pour garder
+// l'espacement voulu par le modele sans accumuler les lignes blanches.
 function nettoyerParagraphesVides(docXml: string): string {
   const parser = new DOMParser();
   const serializer = new XMLSerializer();
@@ -217,12 +285,13 @@ function nettoyerParagraphesVides(docXml: string): string {
   if (!body) return docXml;
 
   const paragraphs = Array.from(body.getElementsByTagName("w:p"));
+  let precedentVide = false;
   for (const p of paragraphs) {
-    const texteVisible = Array.from(p.getElementsByTagName("w:t")).some((n) => (n.textContent ?? "").trim().length > 0);
-    const contenuGraphique = p.getElementsByTagName("w:drawing").length > 0 || p.getElementsByTagName("w:object").length > 0;
-    if (!texteVisible && !contenuGraphique) {
+    const vide = estParagrapheVide(p);
+    if (vide && precedentVide) {
       p.parentNode?.removeChild(p);
     }
+    precedentVide = vide;
   }
 
   return serializer.serializeToString(doc);
@@ -281,10 +350,10 @@ export function genererOrdreMissionDocx(
     { recherche: "Traitement des r\u00e9clamations concernant la bourse au Minist\u00e8re de l\u2019Ens.Sup", remplacement: om.objetMission },
     { recherche: "19/10/2022 \u00e0 05H00", remplacement: `${dateDepart} \u00e0 ${heureDepart}` },
     { recherche: "20/10/2022 \u00e0 23H00", remplacement: `${dateRetour} \u00e0 ${heureRetour}` },
-    { recherche: "Transport Public / Voiture Personnelle / Voiture de service", remplacement: moyenTransport },
+    { recherche: "Moyen de Transport\u00a0:Transport Public / Voiture Personnelle / Voiture de service", remplacement: `Moyen de Transport\u00a0: ${moyenTransport}` },
     { recherche: "Transport Public", remplacement: moyenTransport },
     { recherche: "N \u00b01", remplacement: `N\u00b0${numOM}` },
-    { recherche: "Ordre de Mission", remplacement: `Ordre de Mission N\u00b0${numOM}` },
+
     { recherche: "Matricule\u00a0: ", remplacement: `Matricule\u00a0: ${employe.matricule}` },
     { recherche: "18/10/2022", remplacement: formaterDatePourDocx(new Date()) },
   ];
@@ -294,7 +363,8 @@ export function genererOrdreMissionDocx(
     remplacements
   );
 
-  nouveauDocXml = reorganiserEnTete(nouveauDocXml);
+  nouveauDocXml = supprimerSecondeVersion(nouveauDocXml);
+  nouveauDocXml = formaterSignature(nouveauDocXml);
 
   if (om.moyenTransport === "TRANSPORT_PUBLIC") {
     nouveauDocXml = supprimerBlocMatricule(nouveauDocXml);
@@ -333,6 +403,11 @@ export function genererEtatSommesDuesDocx(
   const numOM = om.numero ?? String(om.numeroSequence);
   const montantTotal = om.montantTotalSnapshot ?? 0;
   const montantEnLettres = convertMontantEnLettres(montantTotal);
+  const montantLettreEtChiffres = `Montant total : ${formaterMontant(montantTotal)} DH    -    ${montantEnLettres}`;
+  const ligneMatricule =
+    om.moyenTransport === "TRANSPORT_PUBLIC"
+      ? montantLettreEtChiffres
+      : `Matricule : ${employe.matricule}    -    ${montantLettreEtChiffres}`;
 
   const remplacements = [
     { recherche: "AZOUGARH ABDELAZIZ", remplacement: nomComplet },
@@ -341,12 +416,12 @@ export function genererEtatSommesDuesDocx(
     { recherche: "Traitement des r\u00e9clamations concernant la bourse au Minist\u00e8re de l\u2019Ens.Sup", remplacement: om.objetMission },
     { recherche: "19/10/2022 \u00e0 05H00", remplacement: `${dateDepart} \u00e0 ${heureDepart}` },
     { recherche: "20/10/2022 \u00e0 23H00", remplacement: `${dateRetour} \u00e0 ${heureRetour}` },
-    { recherche: "Transport Public / Voiture Personnelle / Voiture de service", remplacement: moyenTransport },
+    { recherche: "Moyen de Transport\u00a0:Transport Public / Voiture Personnelle / Voiture de service", remplacement: `Moyen de Transport\u00a0: ${moyenTransport}` },
     { recherche: "Transport Public", remplacement: moyenTransport },
     { recherche: "N \u00b01", remplacement: `N\u00b0${numOM}` },
     { recherche: "Ordre de Mission", remplacement: "Etat des Sommes Dues" },
     { recherche: "\u0627\u0644\u0627\u0645\u0631 \u0628\u0645\u0647\u0645\u0629", remplacement: "Etat des Sommes Dues" },
-    { recherche: "Matricule\u00a0: ", remplacement: `Matricule\u00a0: ${employe.matricule}    -    Montant total : ${formaterMontant(montantTotal)} DH    -    ${montantEnLettres}` },
+    { recherche: "Matricule : ", remplacement: ligneMatricule },
     { recherche: "18/10/2022", remplacement: formaterDatePourDocx(new Date()) },
   ];
 
@@ -355,10 +430,9 @@ export function genererEtatSommesDuesDocx(
     remplacements
   );
 
-  if (om.moyenTransport === "TRANSPORT_PUBLIC") {
-    nouveauDocXml = supprimerBlocMatricule(nouveauDocXml);
-  }
-
+  nouveauDocXml = supprimerAvantTitre(nouveauDocXml);
+  nouveauDocXml = supprimerSecondeVersion(nouveauDocXml);
+  nouveauDocXml = formaterSignature(nouveauDocXml);
   nouveauDocXml = nettoyerParagraphesVides(nouveauDocXml);
 
   zip.file("word/document.xml", nouveauDocXml, { date: ZIP_ENTRY_DATE });

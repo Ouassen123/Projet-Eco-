@@ -48,8 +48,8 @@ function excelDateSerial(date: Date): number {
 }
 
 export interface DonneesEtatKilometrique {
-  om: OrdreMission;
   employe: Employe;
+  ordres: OrdreMission[]; // missions VOITURE_PERSONNELLE, triees par date
 }
 
 export async function chargerDonneesOM(
@@ -71,18 +71,59 @@ export async function chargerDonneesOM(
       "L'état kilométrique n'est applicable qu'aux missions en voiture personnelle."
     );
   }
-  return { om, employe: om.employe };
+  return { employe: om.employe, ordres: [om] };
+}
+
+// Charge toutes les missions en voiture personnelle (VALIDE/PAYE) d'un agent
+// pour l'etat kilometrique consolide (format officiel : une ligne par OM).
+export async function chargerDonneesEtatKilometriqueEmploye(
+  employeId: string,
+  opts: { anneeEconomique?: number } = {}
+): Promise<DonneesEtatKilometrique> {
+  const employe = await prisma.employe.findUnique({
+    where: { id: employeId },
+  });
+  if (!employe) {
+    throw new BusinessError(
+      ErrorCodes.EMPLOYE_INTROUVABLE,
+      `Employe ${employeId} introuvable.`
+    );
+  }
+
+  const ordres = await prisma.ordreMission.findMany({
+    where: {
+      employeId,
+      moyenTransport: "VOITURE_PERSONNELLE",
+      statut: { in: ["VALIDE", "PAYE"] },
+      ...(opts.anneeEconomique
+        ? { anneeEconomique: opts.anneeEconomique }
+        : {}),
+    },
+    orderBy: { dateHeureDepart: "asc" },
+  });
+
+  if (ordres.length === 0) {
+    throw new BusinessError(
+      "TRANSPORT_INCOMPATIBLE",
+      "Aucune mission en voiture personnelle validée ou payée pour cet agent."
+    );
+  }
+
+  return { employe, ordres };
 }
 
 export async function genererEtatKilometriqueXlsx(
   donnees: DonneesEtatKilometrique
 ): Promise<Buffer> {
-  const { om, employe } = donnees;
+  const { employe, ordres } = donnees;
 
-  if (om.moyenTransport !== "VOITURE_PERSONNELLE") {
+  if (
+    ordres.length === 0 ||
+    ordres.some((om) => om.moyenTransport !== "VOITURE_PERSONNELLE")
+  ) {
     throw new BusinessError(
       "TRANSPORT_INCOMPATIBLE",
-      "L'\u00e9tat kilom\u00e9trique ne peut \u00eatre g\u00e9n\u00e9r\u00e9 que pour une mission en voiture personnelle."
+      "L'état kilométrique ne peut être généré que pour des missions en voiture personnelle."
     );
   }
 
@@ -99,94 +140,83 @@ export async function genererEtatKilometriqueXlsx(
     );
   }
 
-  const nomComplet = formaterNomComplet(employe);
-  const fonction = formaterFonction(employe);
-  const echelle = formaterEchelle(om.echelleSnapshot);
-  const indice = om.indiceSnapshot ?? employe.indice ?? null;
-  const puissanceFiscale = formaterPuissanceFiscale(om.vehiculePuissanceFiscaleSnapshot);
-  const matricule = employe.matricule;
-  const vehiculeMatricule = om.vehiculeMatriculeSnapshot ?? "";
-  const trajet = `${om.villeDepart}-${om.villeArrivee} et Retour`;
-  const distanceKm = om.kilometrageSnapshot ?? 0;
-  const tauxKm = om.tauxKmSnapshot ?? 0;
-  const montantKm = om.montantKilometriqueSnapshot ?? 0;
-  const montantTotal = om.montantTotalSnapshot ?? 0;
+  // Snapshots de la mission la plus recente pour le bloc d'identification.
+  const omRef = ordres[ordres.length - 1];
+  const indice = omRef.indiceSnapshot ?? employe.indice ?? null;
+  const montantTotal = ordres.reduce(
+    (s, om) => s + (om.montantKilometriqueSnapshot ?? 0),
+    0
+  );
   const montantEnLettres = convertMontantEnLettres(montantTotal);
-  const dateDepartSerial = excelDateSerial(om.dateHeureDepart);
-  const dateRetourSerial = excelDateSerial(om.dateHeureRetour);
 
-  // F12: Nom complet
-  const cellF12 = sheet.getCell("F12");
-  cellF12.value = nomComplet;
-
-  // F13: Echelle
-  const cellF13 = sheet.getCell("F13");
-  cellF13.value = echelle;
-
-  // F14: Indice (D14:E14 is label "Indice", F14:G14 is value)
-  if (indice !== null) {
-    const cellF14 = sheet.getCell("F14");
-    cellF14.value = indice;
+  sheet.getCell("F12").value = formaterNomComplet(employe);
+  sheet.getCell("F13").value = formaterEchelle(omRef.echelleSnapshot);
+  if (indice !== null) sheet.getCell("F14").value = indice;
+  sheet.getCell("F15").value = formaterFonction(employe);
+  // Document officiel : "N° Matricule" = immatriculation du VEHICULE (pas le
+  // DOTI de l'agent). La ligne "Voiture Personnelle" reste vide.
+  sheet.getCell("F16").value = "";
+  sheet.getCell("F17").value = omRef.vehiculeMatriculeSnapshot ?? "";
+  sheet.getCell("F18").value = formaterPuissanceFiscale(
+    omRef.vehiculePuissanceFiscaleSnapshot
+  );
+  // Nettoie les valeurs residuelles "null" laissees dans le modele.
+  for (let r = 12; r <= 18; r++) {
+    sheet.getRow(r).eachCell({ includeEmpty: false }, (cell) => {
+      if (String(cell.value) === "null") cell.value = null;
+    });
   }
 
-  // F15: Fonction
-  const cellF15 = sheet.getCell("F15");
-  cellF15.value = fonction;
+  // Tableau : une ligne par OM a partir de la ligne 23 (le modele en fournit
+  // 8 : lignes 23-30). Au-dela, on duplique la derniere ligne de donnees pour
+  // garder le style, ce qui decale le bloc Total/signatures.
+  const ROW_DEBUT = 23;
+  const NB_LIGNES_MODELE = 8;
+  const lignesEnTrop = Math.max(0, ordres.length - NB_LIGNES_MODELE);
+  if (lignesEnTrop > 0) {
+    sheet.duplicateRow(
+      ROW_DEBUT + NB_LIGNES_MODELE - 1,
+      lignesEnTrop,
+      true
+    );
+  }
 
-  // F16: Voiture Personnelle (immatriculation)
-  const cellF16 = sheet.getCell("F16");
-  cellF16.value = vehiculeMatricule;
+  ordres.forEach((om, i) => {
+    const row = sheet.getRow(ROW_DEBUT + i);
+    row.getCell(1).value = om.numero ?? om.numeroSequence;
+    row.getCell(2).value = excelDateSerial(om.dateHeureDepart);
+    row.getCell(2).numFmt = "DD/MM/YYYY";
+    row.getCell(3).value = excelDateSerial(om.dateHeureRetour);
+    row.getCell(3).numFmt = "DD/MM/YYYY";
+    row.getCell(4).value = `${om.villeDepart}-${om.villeArrivee} et Retour`;
+    row.getCell(5).value = "Voiture Personnelle";
+    row.getCell(6).value = om.kilometrageSnapshot ?? 0;
+    row.getCell(7).value = om.tauxKmSnapshot ?? 0;
+    row.getCell(7).numFmt = "0.00";
+    row.getCell(8).value = om.montantKilometriqueSnapshot ?? 0;
+    row.getCell(8).numFmt = "#,##0.00";
+  });
 
-  // F17: Matricule
-  const cellF17 = sheet.getCell("F17");
-  cellF17.value = matricule;
-
-  // F18: Puissance fiscale
-  const cellF18 = sheet.getCell("F18");
-  cellF18.value = puissanceFiscale;
-
-  // Row 23: Data row for this mission
-  // A23: OM number, B23: date depart, C23: date retour, D23: trajet,
-  // E23: moyen transport, F23: km, G23: taux, H23: montant
-  const row23 = sheet.getRow(23);
-  row23.getCell(1).value = om.numero ?? om.numeroSequence;
-  row23.getCell(2).value = dateDepartSerial;
-  row23.getCell(2).numFmt = "DD/MM/YYYY";
-  row23.getCell(3).value = dateRetourSerial;
-  row23.getCell(3).numFmt = "DD/MM/YYYY";
-  row23.getCell(4).value = trajet;
-  row23.getCell(5).value = "Voiture Personnelle";
-  row23.getCell(6).value = distanceKm;
-  row23.getCell(7).value = tauxKm;
-  row23.getCell(8).value = montantKm;
-  row23.getCell(8).numFmt = '#,##0.00';
-
-  // Clear rows 24-30 (extra data rows from template)
-  for (let r = 24; r <= 30; r++) {
+  const derniereLigne =
+    ROW_DEBUT + Math.max(ordres.length, NB_LIGNES_MODELE) - 1;
+  for (let r = ROW_DEBUT + ordres.length; r <= derniereLigne; r++) {
     const row = sheet.getRow(r);
     for (let c = 1; c <= 8; c++) {
       row.getCell(c).value = null;
     }
   }
 
-  // B32:G32 merged - Total label stays, H32: total amount
-  const cellH32 = sheet.getCell("H32");
-  cellH32.value = montantTotal;
-  cellH32.numFmt = '#,##0.00';
+  // Lignes Total / somme en lettres / date, decalees si des lignes ont ete
+  // inserees. Le total officiel = somme des indemnites kilometriques.
+  const rowTotal = 32 + lignesEnTrop;
+  const cellTotal = sheet.getCell(`H${rowTotal}`);
+  cellTotal.value = montantTotal;
+  cellTotal.numFmt = "#,##0.00";
 
-  // B35: Amount in letters
-  const cellB35 = sheet.getCell("B35");
-  cellB35.value = `# ${montantEnLettres} #`;
+  sheet.getCell(`B${rowTotal + 3}`).value = `# ${montantEnLettres} #`;
+  sheet.getCell(`G${rowTotal + 4}`).value =
+    `Tanger le : ${formaterDateFr(new Date())}`;
 
-  // G36: Date
-  const cellG36 = sheet.getCell("G36");
-  cellG36.value = `Tanger le : ${formaterDateFr(new Date())}`;
-
-  // H46: CIN
-  const cellH46 = sheet.getCell("H46");
-  cellH46.value = `CIN N° : ${employe.matricule}`;
-
-  // Write to buffer
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);
 }
@@ -199,4 +229,14 @@ export function genererNomFichierXlsx(
   const nom = employe.nomFr.replace(/[^a-zA-Z]/g, "").toUpperCase();
   const prenom = employe.prenomFr.replace(/[^a-zA-Z]/g, "").toUpperCase();
   return `ETAT-KM-${numSeq}-${nom}-${prenom}.xlsx`;
+}
+
+export function genererNomFichierEtatKmEmploye(
+  employe: Employe,
+  anneeEconomique?: number
+): string {
+  const scope = anneeEconomique ? String(anneeEconomique) : "GLOBAL";
+  const nom = employe.nomFr.replace(/[^a-zA-Z]/g, "").toUpperCase();
+  const prenom = employe.prenomFr.replace(/[^a-zA-Z]/g, "").toUpperCase();
+  return `ETAT-KM-${scope}-${nom}-${prenom}.xlsx`;
 }

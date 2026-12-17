@@ -131,7 +131,10 @@ async function main() {
   console.log(`  Contient nom agent: ${esdText.includes(agent.nomFr)}`);
 
   // 5c. État Kilométrique XLSX
-  const ekBuffer = await genererEtatKilometriqueXlsx(donnees);
+  const ekBuffer = await genererEtatKilometriqueXlsx({
+    employe: donnees.employe,
+    ordres: [donnees.om],
+  });
   const ekFilename = genererNomFichierXlsx(omValide, agent);
   const ekPath = path.join(outputDir, ekFilename);
   fs.writeFileSync(ekPath, ekBuffer);
