@@ -108,10 +108,14 @@ export default function PersonnelPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {employes.map((emp) => {
+              {employes.map((emp, index) => {
                 const s = stats[emp.id];
                 return (
-                  <tr key={emp.id} className="hover:bg-slate-50">
+                  <tr
+                    key={emp.id}
+                    style={{ animation: `cellule-apparait 0.35s ease-out ${Math.min(index * 25, 600)}ms both` }}
+                    className="transition-colors hover:bg-pink-50/50"
+                  >
                     <td className="px-4 py-3 font-mono text-xs text-slate-500">{emp.matricule}</td>
                     <td className="px-4 py-3 font-medium text-slate-900">
                       <Link href={`/personnel/${emp.id}`} className="hover:text-indigo-600 hover:underline">

@@ -40,14 +40,19 @@ function KpiCard({
   gradient,
   label,
   valeur,
+  index = 0,
 }: {
   icone: typeof Users;
   gradient: string;
   label: string;
   valeur: string | number;
+  index?: number;
 }) {
   return (
-    <div className="rounded-2xl border border-white/50 bg-gradient-to-br from-white via-white to-pink-50 p-5 shadow-lg shadow-pink-950/5 transition hover:-translate-y-0.5 hover:shadow-xl">
+    <div
+      style={{ animation: `cellule-apparait 0.45s ease-out ${Math.min(index * 70, 560)}ms both` }}
+      className="rounded-2xl border border-white/50 bg-gradient-to-br from-white via-white to-pink-50 p-5 shadow-lg shadow-pink-950/5 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:shadow-pink-200/50"
+    >
       <div className="flex items-center gap-4">
         <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${gradient} text-white shadow-md`}>
           <Icone size={21} />
@@ -97,25 +102,25 @@ export default function TableauDeBordPage() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
-          icone={FileText}
+          index={0}          icone={FileText}
           gradient="from-indigo-500 to-violet-500"
           label="OM ce mois"
           valeur={donnees.nbOMCeMois}
         />
         <KpiCard
-          icone={Users}
+          index={1}          icone={Users}
           gradient="from-sky-500 to-cyan-500"
           label="Personnes en déplacement"
           valeur={donnees.nbPersonnesEnDeplacement}
         />
         <KpiCard
-          icone={Wallet}
+          index={2}          icone={Wallet}
           gradient="from-emerald-500 to-teal-500"
           label="Total indemnités"
           valeur={formaterMontant(donnees.totalIndemnitesMission)}
         />
         <KpiCard
-          icone={Car}
+          index={3}          icone={Car}
           gradient="from-amber-500 to-orange-500"
           label="Total indemnités kilométriques"
           valeur={formaterMontant(donnees.totalIndemnitesKilometrique)}
@@ -124,25 +129,25 @@ export default function TableauDeBordPage() {
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
-          icone={FileText}
+          index={4}          icone={FileText}
           gradient="from-amber-500 to-yellow-500"
           label="OM en brouillon"
           valeur={donnees.nbBrouillon}
         />
         <KpiCard
-          icone={Route}
+          index={5}          icone={Route}
           gradient="from-sky-500 to-blue-500"
           label="OM validés"
           valeur={donnees.nbValide}
         />
         <KpiCard
-          icone={FileCheck2}
+          index={6}          icone={FileCheck2}
           gradient="from-emerald-500 to-green-500"
           label="OM payés"
           valeur={donnees.nbPaye}
         />
         <KpiCard
-          icone={Ban}
+          index={7}          icone={Ban}
           gradient="from-rose-500 to-red-500"
           label="OM annulés"
           valeur={donnees.nbAnnule}

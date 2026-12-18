@@ -203,9 +203,10 @@ export default function OrdresMissionPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-pink-100">
-                {pageItems.map((om) => (
+                {pageItems.map((om, index) => (
                   <tr
                     key={om.id}
+                    style={{ animation: `cellule-apparait 0.35s ease-out ${Math.min(index * 35, 560)}ms both` }}
                     role="link"
                     tabIndex={0}
                     aria-label={`Ouvrir l'ordre de mission ${om.numeroSequence}`}
