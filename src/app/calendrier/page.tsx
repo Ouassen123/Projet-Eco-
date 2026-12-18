@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarPlus, ChevronLeft, ChevronRight, MapPin, Plane } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Cloud, MapPin, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Select } from "@/components/ui/Select";
@@ -113,6 +113,24 @@ function classeMission(om: OrdreMissionAvecEmploye, aujourdhui: Date): string {
     default:
       return "border-slate-200 bg-slate-100 text-slate-700";
   }
+}
+
+/** Nuage decoratif flottant (pure deco, non interactif). */
+function Nuage({ className, delai = 0 }: { className?: string; delai?: number }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 64 40"
+      className={`pointer-events-none absolute ${className ?? ""}`}
+      style={{ animation: `nuage-flotte 6s ease-in-out ${delai}s infinite` }}
+    >
+      <path
+        d="M18 34a10 10 0 0 1-1.6-19.9A14 14 0 0 1 43.5 11 11 11 0 0 1 56 21.5 8.5 8.5 0 0 1 50 34Z"
+        fill="currentColor"
+        opacity="0.55"
+      />
+    </svg>
+  );
 }
 
 const LEGENDE: { classe: string; label: string }[] = [
@@ -238,9 +256,18 @@ export default function CalendrierPage() {
       : moisEtAnneeFr(curseur);
 
   return (
-    <div>
+    <div className="relative">
+      {/* Nuages decoratifs flottants */}
+      <Nuage className="-top-2 right-8 h-10 w-16 text-pink-200" delai={0} />
+      <Nuage className="top-14 right-40 h-7 w-11 text-violet-200" delai={1.6} />
+      <Nuage className="top-6 right-64 h-6 w-10 text-sky-200" delai={3.1} />
+
       <PageHeader
-        titre="Calendrier"
+        titre={
+          <span className="inline-flex items-center gap-2">
+            <Sparkles size={22} className="text-pink-400" /> Calendrier
+          </span>
+        }
         description="Vue d'ensemble des missions, jours fériés et absences du doyen."
         actions={
           peutModifier ? (
@@ -300,7 +327,7 @@ export default function CalendrierPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-pink-100 bg-white/70 px-4 py-2.5 shadow-sm shadow-pink-950/5 backdrop-blur">
         <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Légende</span>
         {LEGENDE.map((l) => (
-          <span key={l.label} className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${l.classe}`}>
+          <span key={l.label} className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${l.classe}`}>
             {l.label}
           </span>
         ))}
@@ -382,14 +409,6 @@ interface PropsGrille {
   onClicMission: (id: string) => void;
 }
 
-/** Classes de surlignage de selection pour une cellule jour. */
-function classesSelection(jour: Date, selection: Set<string>, plage: { debut: string; fin: string } | null): string {
-  const cle = cleJourUtc(jour);
-  if (selection.has(cle)) return "bg-violet-100/70 ring-2 ring-inset ring-violet-400";
-  if (plage && cle >= plage.debut && cle <= plage.fin) return "bg-violet-50";
-  return "";
-}
-
 function VueMois(props: PropsGrille & { curseur: Date }) {
   const {
     curseur, jours, missionsDuJour, feries, deplacements,
@@ -397,20 +416,23 @@ function VueMois(props: PropsGrille & { curseur: Date }) {
   } = props;
   const moisCourant = curseur.getUTCMonth();
   return (
-    <Card className="overflow-hidden">
-      <div className="grid grid-cols-7 border-b border-pink-100 bg-gradient-to-r from-pink-500/10 to-violet-500/10 text-xs font-semibold uppercase text-violet-900/70">
+    <div className="overflow-hidden rounded-3xl border border-pink-100 bg-gradient-to-br from-white via-pink-50/40 to-violet-50/60 p-3 shadow-lg shadow-pink-950/5">
+      <div className="mb-2 grid grid-cols-7 gap-1.5 text-xs font-semibold uppercase text-violet-900/70">
         {JOURS_SEMAINE.map((j) => (
-          <div key={j} className="px-3 py-2">{j}</div>
+          <div key={j} className="rounded-xl bg-gradient-to-r from-pink-500/10 to-violet-500/10 px-3 py-2 text-center">{j}</div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
-        {jours.map((jour) => {
+      <div className="grid grid-cols-7 gap-1.5">
+        {jours.map((jour, index) => {
           const missions = missionsDuJour(jour);
           const ferie = estFerie(jour, feries);
           const doyen = infoDoyen(jour, deplacements);
           const horsMois = jour.getUTCMonth() !== moisCourant;
           const estAujourdhui = memeJour(jour, aujourdhui);
-          const surlignage = classesSelection(jour, selection, plageSelection);
+          const weekend = indexJourSemaineFr(jour) >= 5;
+          const cle = cleJourUtc(jour);
+          const selectionne = selection.has(cle);
+          const dansPlage = !selectionne && !!plageSelection && cle >= plageSelection.debut && cle <= plageSelection.fin;
           return (
             <div
               key={jour.toISOString()}
@@ -427,27 +449,41 @@ function VueMois(props: PropsGrille & { curseur: Date }) {
                     }
                   : undefined
               }
-              className={`min-h-[110px] border-b border-r border-pink-100/60 p-2 transition-colors ${
-                horsMois ? "bg-slate-50/50" : "bg-white"
-              } ${surlignage} ${peutModifier ? "cursor-pointer hover:bg-pink-50/60" : ""}`}
+              style={{ animation: `cellule-apparait 0.45s ease-out ${Math.min(index * 12, 500)}ms both` }}
+              className={`min-h-[110px] rounded-2xl border p-2 transition-all duration-200 ${
+                selectionne
+                  ? "border-violet-300 bg-violet-100/80 shadow-md"
+                  : dansPlage
+                    ? "border-violet-200 bg-violet-50/70"
+                    : horsMois
+                      ? "border-transparent bg-slate-50/40"
+                      : weekend
+                        ? "border-pink-100 bg-pink-50/50"
+                        : "border-pink-100/70 bg-white/80"
+              } ${peutModifier ? "cursor-pointer hover:-translate-y-0.5 hover:border-pink-300 hover:shadow-lg hover:shadow-pink-200/60" : ""}`}
             >
               <div className="mb-1 flex items-center justify-between">
-                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
-                  estAujourdhui
-                    ? "bg-gradient-to-r from-pink-500 to-violet-500 text-white shadow-sm"
-                    : horsMois ? "text-slate-300" : "text-slate-600"
-                }`}>
+                <span
+                  style={estAujourdhui ? { animation: "pulse-rose 2.4s ease-in-out infinite" } : undefined}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                    estAujourdhui
+                      ? "bg-gradient-to-r from-pink-500 to-violet-500 text-white shadow-md"
+                      : selectionne
+                        ? "bg-violet-500 text-white"
+                        : horsMois ? "text-slate-300" : "text-slate-600"
+                  }`}
+                >
                   {jour.getUTCDate()}
                 </span>
                 <span className="flex flex-wrap justify-end gap-1">
                   {ferie && (
-                    <span className="truncate rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700" title={ferie.libelle}>
+                    <span className="truncate rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-700" title={ferie.libelle}>
                       {ferie.libelle}
                     </span>
                   )}
                   {doyen && (
-                    <span className="inline-flex items-center gap-1 truncate rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-medium text-violet-700" title={doyen.libelle}>
-                      <Plane size={9} /> {doyen.etiquette}
+                    <span className="inline-flex items-center gap-1 truncate rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-medium text-violet-700" title={doyen.libelle}>
+                      <Cloud size={10} /> {doyen.etiquette}
                     </span>
                   )}
                 </span>
@@ -457,7 +493,7 @@ function VueMois(props: PropsGrille & { curseur: Date }) {
                   <button
                     key={om.id}
                     onClick={(e) => { e.stopPropagation(); onClicMission(om.id); }}
-                    className={`truncate rounded border px-1.5 py-0.5 text-left text-[11px] ${classeMission(om, aujourdhui)}`}
+                    className={`truncate rounded-full border px-2 py-0.5 text-left text-[11px] shadow-sm transition-transform duration-150 hover:scale-[1.03] ${classeMission(om, aujourdhui)}`}
                     title={`${om.employe.nomFr} ${om.employe.prenomFr} · ${om.objetMission}`}
                   >
                     <span className="truncate">{om.employe.nomFr} {om.employe.prenomFr}</span>
@@ -471,7 +507,7 @@ function VueMois(props: PropsGrille & { curseur: Date }) {
           );
         })}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -482,11 +518,14 @@ function VueSemaineOuJour(props: PropsGrille) {
   } = props;
   return (
     <div className={`grid gap-3 ${jours.length > 1 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-7" : "grid-cols-1"}`}>
-      {jours.map((jour) => {
+      {jours.map((jour, index) => {
         const missions = missionsDuJour(jour);
         const ferie = estFerie(jour, feries);
         const doyen = infoDoyen(jour, deplacements);
-        const surlignage = classesSelection(jour, selection, plageSelection);
+        const cle = cleJourUtc(jour);
+        const selectionne = selection.has(cle);
+        const dansPlage = !selectionne && !!plageSelection && cle >= plageSelection.debut && cle <= plageSelection.fin;
+        const estAujourdhui = memeJour(jour, aujourdhui);
         return (
           <Card
             key={jour.toISOString()}
@@ -503,16 +542,31 @@ function VueSemaineOuJour(props: PropsGrille) {
                   }
                 : undefined
             }
-            className={`${surlignage} ${peutModifier ? "cursor-pointer hover:ring-1 hover:ring-pink-200" : ""}`}
+            style={{ animation: `cellule-apparait 0.4s ease-out ${Math.min(index * 60, 420)}ms both` }}
+            className={`rounded-3xl border-pink-100 transition-all duration-200 ${
+              selectionne
+                ? "border-violet-300 bg-violet-100/70 shadow-md"
+                : dansPlage
+                  ? "border-violet-200 bg-violet-50/70"
+                  : "bg-white/80"
+            } ${peutModifier ? "cursor-pointer hover:-translate-y-0.5 hover:border-pink-300 hover:shadow-lg hover:shadow-pink-200/60" : ""}`}
           >
             <div className="border-b border-pink-100/60 px-3 py-2">
-              <p className="text-sm font-semibold capitalize text-slate-800">
-                {JOURS_SEMAINE[indexJourSemaineFr(jour)]} {jour.getUTCDate()}
+              <p className="flex items-center gap-2 text-sm font-semibold capitalize text-slate-800">
+                <span
+                  style={estAujourdhui ? { animation: "pulse-rose 2.4s ease-in-out infinite" } : undefined}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] ${
+                    estAujourdhui ? "bg-gradient-to-r from-pink-500 to-violet-500 text-white" : ""
+                  }`}
+                >
+                  {jour.getUTCDate()}
+                </span>
+                {JOURS_SEMAINE[indexJourSemaineFr(jour)]}
               </p>
-              {ferie && <p className="text-xs font-medium text-red-600">{ferie.libelle}</p>}
+              {ferie && <p className="mt-0.5 text-xs font-medium text-red-600">{ferie.libelle}</p>}
               {doyen && (
-                <p className="inline-flex items-center gap-1 text-xs font-medium text-violet-600" title={doyen.libelle}>
-                  <Plane size={11} /> {doyen.etiquette}
+                <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-violet-600" title={doyen.libelle}>
+                  <Cloud size={11} /> {doyen.etiquette}
                 </p>
               )}
             </div>
@@ -524,7 +578,7 @@ function VueSemaineOuJour(props: PropsGrille) {
                   <button
                     key={om.id}
                     onClick={(e) => { e.stopPropagation(); onClicMission(om.id); }}
-                    className={`rounded-lg border p-2 text-left text-xs ${classeMission(om, aujourdhui)}`}
+                    className={`rounded-2xl border p-2 text-left text-xs shadow-sm transition-transform duration-150 hover:scale-[1.02] ${classeMission(om, aujourdhui)}`}
                   >
                     <p className={`font-medium ${om.statut === "ANNULE" ? "line-through" : ""}`}>
                       {om.employe.nomFr} {om.employe.prenomFr}

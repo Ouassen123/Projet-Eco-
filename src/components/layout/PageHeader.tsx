@@ -3,7 +3,7 @@ export function PageHeader({
   description,
   actions,
 }: {
-  titre: string;
+  titre: React.ReactNode;
   description?: string;
   actions?: React.ReactNode;
 }) {
